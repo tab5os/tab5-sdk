@@ -1,0 +1,12 @@
+# M5 sample: a headless service, started at boot and woken every 20 s by a
+# scheduled (batched) wake. The app shows what the service recorded.
+id          = "com.tab5os.svcdemo"
+name        = "Service demo"
+version     = "1.0.0"
+entry       = "main.lua"
+memory_mb   = 1
+
+[service]
+entry    = "service.lua"
+start    = "boot"
+triggers = ["timer:20s"]

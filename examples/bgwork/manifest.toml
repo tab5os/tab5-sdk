@@ -1,0 +1,8 @@
+# M5 sample: may run off screen (background = true asks once) and computes
+# without pause, far past the Background budget (10% of a core).
+id          = "com.tab5os.bgwork"
+name        = "Background worker"
+version     = "1.0.0"
+entry       = "main.lua"
+memory_mb   = 1
+background  = true

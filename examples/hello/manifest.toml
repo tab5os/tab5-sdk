@@ -1,0 +1,6 @@
+# M5 test: the seventh app, for the slot-pressure reclaim check.
+id          = "com.tab5os.hello"
+name        = "Hello"
+version     = "1.0.0"
+entry       = "main.lua"
+memory_mb   = 1

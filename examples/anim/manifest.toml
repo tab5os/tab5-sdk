@@ -1,0 +1,16 @@
+# M5 sample: an animated pane (a frame counter at 30 Hz) that also exercises
+# the sharing policy: it plays "media" audio and can take the camera.
+id          = "com.tab5os.anim"
+name        = "Animator"
+version     = "1.0.0"
+entry       = "main.lua"
+memory_mb   = 1
+permissions = ["camera"]
+
+[[commands]]
+id    = "camera"
+title = "Take the camera"
+
+[[commands]]
+id    = "release"
+title = "Release the camera"
