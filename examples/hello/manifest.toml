@@ -1,5 +1,5 @@
-# M5 test: the seventh app, for the slot-pressure reclaim check.
-id          = "com.tab5os.hello"
+# The smallest app: one window, one line of text.
+id          = "com.example.hello"
 name        = "Hello"
 version     = "1.0.0"
 entry       = "main.lua"

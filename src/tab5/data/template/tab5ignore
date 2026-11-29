@@ -1,0 +1,2 @@
+# Files to leave out of the package (glob patterns, one per line).
+README.md

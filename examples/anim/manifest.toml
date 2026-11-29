@@ -1,7 +1,7 @@
 # Animation showcase on ui.canvas (c:animate: one frame per display frame
-# while on screen), with an fps / paint-time readout. Also the M5 sample for
-# the sharing policy: it plays "media" audio and can take the camera.
-id          = "com.tab5os.anim"
+# while on screen), with an fps / paint-time readout. It also shows the
+# sharing policy: it plays "media" audio and can take the camera.
+id          = "com.example.anim"
 name        = "Animator"
 version     = "2.0.0"
 entry       = "main.lua"

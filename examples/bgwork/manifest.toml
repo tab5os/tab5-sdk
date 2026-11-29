@@ -1,6 +1,6 @@
-# M5 sample: may run off screen (background = true asks once) and computes
-# without pause, far past the Background budget (10% of a core).
-id          = "com.tab5os.bgwork"
+# Runs off screen: background = true (the user is asked once). It computes
+# without pause, so it shows the Background CPU budget (10% of a core) at work.
+id          = "com.example.bgwork"
 name        = "Background worker"
 version     = "1.0.0"
 entry       = "main.lua"

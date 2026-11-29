@@ -1,0 +1,9 @@
+.tab5/
+dist/
+*.tba
+*.tba.sig
+__pycache__/
+*.egg-info/
+build/
+.venv/
+.DS_Store

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tab5-sdk"
+dynamic = ["version"]
+description = "Build, test, package and sign apps for Tab5OS (M5Stack Tab5)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["cryptography>=41"]
+
+[project.scripts]
+tab5 = "tab5.cli:main"
+
+[tool.hatch.version]
+path = "src/tab5/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tab5"]

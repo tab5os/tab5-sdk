@@ -3,8 +3,8 @@
 -- rate, the UI-side paint time and the Lua time per frame.
 --   N / 1-4  scene: Orbits, Bounce, Wave, Sprites
 --   + / -    more / fewer objects        P  pause       H  hide the readout
--- It also plays a "media" audio stream and can take the camera (the M5
--- sharing-policy tests use both, and read the globals below with `eval`).
+-- It also plays a "media" audio stream and can take the camera, to show the
+-- sharing policy (inspect the globals below with `tab5 eval`).
 local ui    = require "tb.ui"
 local media = require "tb.media"
 
@@ -173,7 +173,7 @@ local function draw(c, w, h)
   local t0 = clock()
   c:clear("bg")
   local cx, cy, R = w / 2, h / 2 + 10, min(w / 2, h / 2) - 24
-  if BENCH then BENCH(c, w, h)                -- a benchmark hook: `eval com.tab5os.anim BENCH = fn`
+  if BENCH then BENCH(c, w, h)                -- a benchmark hook: `tab5 eval com.example.anim BENCH = fn`
   elseif scene == 1 then orbits_draw(c, cx, cy, R)
   elseif scene == 2 then bounce_draw(c)
   elseif scene == 3 then wave_draw(c)

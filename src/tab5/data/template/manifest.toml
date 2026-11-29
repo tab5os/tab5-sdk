@@ -1,0 +1,12 @@
+id          = "{{id}}"
+name        = "{{name}}"
+version     = "0.1.0"
+api         = {{api}}
+entry       = "main.lua"
+summary     = "What {{name}} does, in one line"
+memory_mb   = 2
+permissions = []
+
+[[commands]]
+id    = "selfcheck"
+title = "Self-check"
