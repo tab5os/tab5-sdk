@@ -193,7 +193,17 @@ end
 
 local win = ui.window{ title = "Animator", ui.canvas{ id = "cv", grow = 1, on_draw = draw,
   on_resize = function(c, w, h) W, H = w, h; reset_scene() end,
-  on_press = function() scene = scene % #SCENES + 1; reset_scene() end } }
+  on_press = function(c, x, y)
+    if scene == 2 and #balls > 0 then
+      -- Nudge nearby balls upward on touch in Bounce scene
+      for _, b in ipairs(balls) do
+        local dx, dy = b.x - x, b.y - y
+        if dx * dx + dy * dy < 160 * 160 then b.vy = b.vy - 420; b.vx = b.vx + dx * 2 end
+      end
+    else
+      scene = scene % #SCENES + 1; reset_scene()
+    end
+  end } }
 local canvas = win:find("cv")
 
 canvas:animate(function(c, dt, now)
@@ -210,19 +220,32 @@ canvas:animate(function(c, dt, now)
 end)
 
 local function pick(i) scene = i; reset_scene() end
-win:on_key("n", function() pick(scene % #SCENES + 1) end)
-for i = 1, #SCENES do win:on_key(tostring(i), function() pick(i) end) end
 local function more(d)
   local lo, hi = LIMITS[scene][1], LIMITS[scene][2]
   local step = scene == 4 and max(4, counts[4] // 4) or (scene == 3 and 4 or 1)
   counts[scene] = max(lo, min(hi, counts[scene] + d * step))
   reset_scene()
 end
-win:on_key("+", function() more(1) end)
+local function run_benchmark()
+  local saved = scene
+  local results = {}
+  local tmr = require "tb.timer"
+  for i = 1, #SCENES do
+    pick(i)
+    tmr.sleep(1000)
+    results[#results + 1] = string.format("%s: %.0f fps (paint %.1f ms)", SCENES[i], canvas:fps(), canvas:draw_ms())
+  end
+  pick(saved)
+  ui.dialog("Animator Benchmark", table.concat(results, "\n"), { "OK" })
+end
+win:command{ id = "next", title = "Next scene", keys = "n", fn = function() pick(scene % #SCENES + 1) end }
+for i = 1, #SCENES do win:command{ id = "s" .. i, title = "Scene: " .. SCENES[i], keys = tostring(i), fn = function() pick(i) end } end
+win:command{ id = "more", title = "More objects", keys = "+", fn = function() more(1) end }
 win:on_key("=", function() more(1) end)
-win:on_key("-", function() more(-1) end)
-win:on_key("p", function() paused = not paused end)
-win:on_key("h", function() hud = not hud end)
+win:command{ id = "less", title = "Fewer objects", keys = "-", fn = function() more(-1) end }
+win:command{ id = "pause", title = "Pause / resume", keys = "p", fn = function() paused = not paused end }
+win:command{ id = "hud", title = "Toggle HUD", keys = "h", fn = function() hud = not hud end }
+win:command{ id = "bench", title = "Run 4-scene benchmark", keys = "b", fn = run_benchmark }
 
 stream = media.audio("media", function(what)
   audio_events[#audio_events + 1] = what
