@@ -17,10 +17,17 @@ entry       = "main.lua"              # default
 memory_mb   = 2                       # heap cap; default 2, max 12
 permissions = ["i2c:porta"]
 background  = false                   # true: may run off screen (asked once at first launch)
+icon        = "audio"                 # Home tile: an icon name (below) or up to 3 characters of text
+color       = "#3B82F6"               # Home tile colour
 
 [[commands]]                          # listed in the command palette
 id    = "greet"
 title = "Say hello"
+
+[[handlers]]                          # files this app opens (see "Opening files" below); up to 3
+ext     = ["txt", "md"]               # required
+command = "open"                      # on_command("open", path); the default
+title   = "Read"                      # optional, shown in "Open with"
 
 [service]                             # optional: a headless part of the same package
 entry    = "service.lua"
@@ -28,7 +35,11 @@ start    = "boot"                     # or "on_trigger"
 triggers = ["timer:15m"]              # timer:<n>s|m|h, gpio:<pin>[:rising|falling|both]; ble:, net: later
 ```
 
-Running a manifest command from the palette launches the app if it isn't running, then calls the global `on_command(id)`.
+Running a manifest command from the palette launches the app if it isn't running, then calls the global `on_command(id, arg)`. `arg` is nil from the palette; for a handler opened by another app it is the file's path (see [Opening files](#opening-files-and-handling-file-types)). A command that comes with an argument always goes to `on_command`, even when a window command (`win:command`) has the same id.
+
+Arrays hold up to 24 strings of up to 31 bytes each; `permissions` keeps the first 12. Longer values are cut without a word (`tab5 check` in the SDK reports them).
+
+**Home** is a grid of app tiles. A tile shows `icon` on a square of `color`, or the app name's initial on a colour derived from the id. `icon` is one of `audio video list power settings home download drive refresh image tint play eye warning shuffle folder upload call mail charge bell keyboard gps location file wifi battery usb bluetooth trash edit sd loop copy save bars` (the LVGL symbols), or else is shown as text (up to 3 characters fit; 11 bytes are kept). `color` must be `"#rrggbb"`; anything else is ignored. Test fixtures and SDK samples (`sandboxtest`, `bgwork`, `svcdemo`, `hello`) only show on Home in developer mode.
 
 ## Paths
 
@@ -92,15 +103,25 @@ s.temp = "21.5 °C"        -- every widget bound with s.bind.temp updates
 ```
 
 - **State:** `s.key` reads and writes a value. `s.bind.key` binds a widget property to it: a text's text, or a list's items.
-- **Constructors:** `ui.column`, `ui.row`, `ui.split`, `ui.text`, `ui.field`, `ui.button`, `ui.toggle` and `ui.list` return specs that a container builds. On an existing widget, the same names are methods that build at once (`win:text{...}`, `col:button{...}`; `win:label` is an alias for `text`). Calling a constructor method on a split adds to its right pane.
+- **Constructors:** `ui.column`, `ui.row`, `ui.split`, `ui.text`, `ui.field`, `ui.button`, `ui.toggle`, `ui.list` (and `ui.code`, `ui.progress`, `ui.chart`, `ui.keys`, `ui.canvas`, `ui.image` below) return specs that a container builds. On an existing widget, the same names are methods that build at once (`win:text{...}`, `col:button{...}`; `win:label` is an alias for `text`). Calling a constructor method on a split adds to its right pane.
 - **Common props:** `id` (found later with `win:find(id)`), `grow`, `width` and `height` (percent), `hidden`, `focus`.
-- **Text:** `{ "text" | binding, style = "body"|"title"|"display"|"dim"|"small"|"mono", wrap = true }`.
-- **Field:** `{ placeholder = "...", text = "...", on_submit = fn(w, text), on_change = fn(w, text) }`.
+- **Text:** `{ "text" | binding, style = "body"|"title"|"display"|"dim"|"small"|"mono", wrap = true, ellipsis = true }`. `ellipsis` keeps it on one line and ends it with "…" past the width it gets: the rest of the row with `grow`, else the full width (`wrap` wins if both are set).
+- **Field:** `{ placeholder = "...", text = "...", on_submit = fn(w, text), on_change = fn(w, text) }`. `w:set_placeholder(text)` changes the hint shown while it's empty.
 - **Button:** `{ "Label", key = "r", hint = "R", on_press = fn(w) }`. `key` binds a shortcut for the window. A plain letter still types into a text field that has focus.
 - **Toggle:** `{ "Label", value = true, on_change = fn(w, value) }`.
 - **List:** `{ items = {...} | binding, on_select = fn(w, i, item), on_activate = fn(w, i, item) }`. An item `"text\thint"` shows the hint right-aligned.
 - **Widget methods:** `set_text`, `text`, `value`, `set_value`, `select`, `selected`, `set_items`, `items`, `hide`, `show`, `focus`, `delete`, `on(event, fn)`. Reads come from a shadow copy and never wait. A deleted widget raises an error when it is used.
 - **Window:** `win:command{ id, title, keys = "Ctrl+K", fn }` adds a command to the palette and the hold-Alt overlay. `win:on_key("x", fn)` adds a hidden shortcut. `win:find(id)` looks up a widget by `id`.
+- **Window size:** `ui.window{ on_resize = function(win, w, h) end, ... }` runs with the window's size in px once it is laid out after opening, and again whenever it changes (moved into a split, an overlay corner, back to full screen). `win:size()` → `w, h` (0, 0 until the first `on_resize`); `win:compact([px])` → true when the window is narrower than `px` (default 720), and false until the size is known. Use it to drop a sidebar or fold a row of buttons in a narrow pane.
+- **Split panes:** a `ui.split` widget has `.left` and `.right` pane widgets. `split.left:hide(true)` collapses the sidebar and the right pane takes the whole width; `split.left:show()` brings it back. (Hiding only the list inside the left pane leaves an empty strip.) The usual narrow-pane pattern:
+
+  ```lua
+  local sp
+  local win = ui.window{ title = "Notes",
+    on_resize = function(win, w, h) if sp then sp.left:hide(win:compact()) end end,
+    ui.split{ id = "sp", ui.list{ items = names }, ui.code{ grow = 1 } } }
+  sp = win:find("sp")           -- set before the first on_resize runs (the main chunk hasn't waited)
+  ```
 - **More widgets:**
   - **Code editor** `ui.code{ lang = "lua"|"text", text = "...", readonly = false, numbers = true, max_lines = 0, on_change = fn(w, info) }`: multi-line, monospace, line numbers, Lua highlighting (keywords, strings, comments, numbers, long brackets across lines), selection, undo/redo (200 steps; typed runs merge). Only the lines in view are drawn and the text lives in PSRAM, so a 2,000-line file costs the same as a short one. Keys: arrows, Home (smart) / End, PgUp/PgDn, Ctrl+Left/Right by word, Ctrl+Home/End, Aa+movement selects, Ctrl+A/C/X/V, Ctrl+Z, Ctrl+Y or Ctrl+Aa+Z, Ctrl+Bksp deletes a word, Tab / Aa+Tab indent and outdent (two spaces; tabs in loaded text become two spaces), Enter keeps the indent, Esc gives the keyboard to the next widget. Window shortcuts with Ctrl win over the editor's. Methods: `set_text(s)` (clears undo), `get_text()` (**waits**), `append(s)` (follows the end; with `max_lines` the top is trimmed: a scrollback), `insert(s)`, `go_to(line [, col])`, `search(s [, backward])` → bool (**waits**; wraps; case-insensitive unless `s` has capitals), `undo()`, `redo()`, `scroll(lines)`, `mark_saved()`, `modified()`, `info()` → `{line, col, lines, modified, selection}` (kept current by events, ~60 ms behind), `set_readonly(b)`, `set_lang(l)`, `type_keys(s)` (tests). `on_change(w, info)` runs when the cursor, line count or `modified` changes.
   - **Progress** `ui.progress{ value = 30, max = 100 }`, `w:set_value(n)`, `w:set_max(n)`.
@@ -108,7 +129,9 @@ s.temp = "21.5 °C"        -- every widget bound with s.bind.temp updates
   - **Key capture** `ui.keys{ "hint", on_key = fn(w, key, text, mods) }`: while focused it takes every key the shell lets through (Alt shortcuts stay global); Esc twice gives the keyboard to the next widget. The Keyboard Bridge forwards these keys to a Bluetooth host.
   - **Field** `keys = true`: Up/Down/PgUp/PgDn reach `on_key(w, key)` (history in Terminal) instead of moving focus. `on_submit` / `on_change` / `on_key` in the spec work.
   - `win:text{...}` is the text *getter* on any widget; build text on a widget with `col:label{...}` (or pass `ui.text{...}` specs to a constructor).
-- **Module functions:** `ui.toast(text [, ms])`; `ui.dialog{ title, body, buttons = {...} }`, which waits and returns the 1-based button index, or nil on Esc; `ui.confirm(title, body)`, which returns a boolean; `ui.show()` brings the window forward; `ui.rotation()` → `0`, or `180` when the screen is turned upside down (Settings > Display).
+- **Image** `ui.image{ path = "home:/pictures/a.jpg", grow = 1, on_press = fn(w, x, y), on_resize = fn(w, w, h) }`: a picture (JPEG, PNG or BMP) centred in a box that, like a canvas, fills the width and the remaining height (`height` without `grow` gives it a fixed share). `w:load(path)` **waits** while it decodes, then shows the picture fitted inside the box (scaled down, never enlarged) → `{width, height, shown_w, shown_h, ms, hw}` (the file's size, the size shown, decode time, whether the hardware decoder did it), or `nil, err` (`"file too large"`, `"not a picture tab5os can show (JPEG, PNG or BMP)"`, `"picture too large (WxH)"`, ...). A bad or unreadable path raises, like `tb.fs`. `w:unload()` empties it; `w:size()` → the box's `w, h` (0, 0 until laid out). `path` in the spec is loaded once the box has a size; its errors are dropped, so call `load` yourself to report them. The picture is fitted to the box at load time and isn't refitted when the box changes size: call `load` again from `on_resize` if it should follow. Decoding runs on the app's own task: baseline JPEGs use the hardware decoder on the device (~15 ms for a 1280×720 photo), progressive JPEGs, PNG and BMP (and everything in the simulator) use stb_image in software; the result is box-filtered to RGB565 at the shown size. Files up to 12 MB and 16 megapixels. Sample: the `photos` app.
+- **Module functions:** `ui.toast(text [, ms])`; `ui.dialog{ title, body, buttons = {...} }` (or `ui.dialog(title, body, buttons)`), which waits and returns the 1-based button index, or nil on Esc; `ui.confirm(title, body)`, which returns a boolean; `ui.show()` brings the window forward; `ui.rotation()` → `0`, or `180` when the screen is turned upside down (Settings > Display).
+- **Dialog buttons:** up to 3 plain buttons sit in a row at the bottom right. With more (8 at most; the rest are dropped), or any label of the form `"Name\thint"`, they show as a vertical choice list: one full-width row each, the hint right-aligned (`tb.apps.choose` uses this).
 
 ### Drawing: `ui.canvas`
 
@@ -134,14 +157,53 @@ c:animate(function(c, dt, t) angle = angle + 90 * dt end)
 - **Frames:** draw between `c:begin()` and `c:commit()`, or set `on_draw` and call `c:redraw()`. A commit identical to the last one is dropped, and otherwise only the records that changed are repainted (old and new position). Cache what never changes: `local s = c:record(function(c) ... end)` returns it as a string, `c:replay(s)` draws it again. A frame may be up to 128 KB of records (a record is 8–20 bytes; text adds its length). The list is built in C, so a primitive costs ~3 µs of Lua.
 - **Animation:** `c:animate(fn)` calls `fn(c, dt, t)` once per display frame (up to 60 Hz) while the canvas is on screen and the screen is lit, then runs `on_draw`; `dt` is seconds since the last frame (at most 0.1), `t` ms. The next frame is offered only after this one is drawn, so a frame that takes longer lowers the rate instead of queueing stale ones; nothing runs off screen or while frozen. Return `false` from `fn`, or call `c:animate(nil)`, to stop (`c:animating()` tells). Move things by `dt`, not per frame, so speed doesn't depend on the frame rate. Start it when something starts moving and stop it when it settles (Env sensor eases its dials for ~0.5 s per reading; Clock animates only for smooth seconds, a running stopwatch or timer). `c:fps()` and `c:draw_ms()` report the frame rate and the UI-side paint time; the console's `canvas` command lists every canvas with its fps, paint time, dirty area and record count (`canvas fast off` draws everything through LVGL, for comparison).
 - **Sprites:** `c:origin(x, y)` moves what follows (absolute, not nested; `clear` ignores it); `c:sprite(s, x, y)` replays a recording at `x, y`. Moving a sprite costs one record in Lua and repaints only its old and new box (`examples/anim`, Sprites).
+- **Pictures** (API level 4): `ui.picture(path [, {width, height, crop, offset, length}])` decodes a JPEG, PNG or BMP to fit `width` × `height` (never enlarged; `crop = true` fills the box exactly by cutting the centre, for square thumbnails), from `offset`/`length` inside a larger file if given (album art embedded in an MP3 or FLAC; find it with a ranged `tb.fs.read`) → picture, or `nil, err` (the `ui.image` errors, and `"too many pictures (close some)"` past 320 per app). It **waits** while it decodes, like `ui.image`. `pic:size()` → the decoded `w, h`; `pic:info()` → `{width, height, shown_w, shown_h, ms, hw}`; `pic:close()` (also when collected). `c:image(pic, x, y [, radius [, w, h]])` draws it on a canvas, its top-left `w` × `h` (default: all of it) with rounded corners, copied straight into the frame (a 64 px thumbnail costs about what a filled rectangle does). Pictures are RGB565 in PSRAM, outside the app's Lua memory, and kept by id: a frame on screen that draws one keeps it alive until it is replaced, so close or drop old ones freely, and a canvas can only draw its own app's pictures. Sample: `music` (album covers and thumbnails).
 - **Cost** on the device: the canvas writes clears, plain rectangles and borders, horizontal and vertical lines, and filled or outlined circles straight into the frame (a full 1248×660 clear ~5 ms, a 40 px rect ~18 µs, an r = 20 circle ~65 µs); rounded rectangles (~70 µs), diagonal lines (~230 µs), arcs, triangles and text (~170 µs for a short label) go through LVGL. Every separate dirty area costs ~0.3 ms to present, so nearby boxes are merged. What to expect: a few dozen moving shapes at 50–60 fps; ~130 sprites at ~28 fps. Samples: `examples/anim` (Animator: four scenes and an fps readout), `motion` (Level), `clock`, `battery`, `envsensor`, `music`, `recorder`.
+
+## Opening files and handling file types
+
+An app opens a file with whichever app handles it; no permission is needed beyond being able to read the file. An app says what it opens with `[[handlers]]` in its manifest:
+
+```toml
+[[handlers]]
+ext     = ["mp3", "flac", "wav"]      # required; also a single string; case and a leading dot don't matter
+command = "open"                      # the default: on_command("open", path)
+title   = "Play"                      # optional, shown in "Open with"; default: the app's name
+```
+
+- Up to 3 `[[handlers]]` per package (more are ignored). The extensions of one handler must fit in 94 bytes, counting a comma after each (about 95 characters in all); ones that don't fit are dropped. A handler without `ext` makes the manifest invalid: the package is skipped, with "a [[handlers]] entry needs ext = [...]" in the log. `command` keeps 15 bytes. `title` keeps 23 bytes.
+- `"folder"` matches a folder (Files declares it). `"*"` matches any file, but not a folder: such an app is only offered next to the exact matches and is never picked on its own; it can still be made the default by hand. An app's exact match wins over its own `"*"`.
+- The handler is called as `on_command(command, path)`, launching the app first if it isn't running. `path` is the same file in the target's own namespace: `sd:/…`, `usb:/…`, `appdata:/…` or `sys:/…` for built-in apps holding `files`; `home:/<kind>/…` for an app holding `storage:<kind>` when the file is in that folder; `data:/…` for a file in the target's own data; otherwise `open:/<n>/<name>`, a read-only grant of that one file (8 grants are kept, the oldest reused first; after that, using the old path raises "… no longer available"). Read it with `tb.fs`, `ui.image`, `tb.audio`.
+
+```lua
+local apps = require "tb.apps"
+local ok, err = apps.open("data:/notes.txt")      -- waits only if it has to ask
+if not ok and err ~= "cancelled" then ui.toast(err) end
+
+function on_command(id, path)                     -- in the app that handles .txt
+  if id == "open" and path then editor:set_text(assert(fs.read(path))) end
+end
+```
+
+| Call | Returns / does |
+|---|---|
+| `open(path [, id])` | Opens `path` with app `id`, else the default app for its extension, else the only app with an exact match, else asks the user (`choose`, waits). → `true, id`, or `nil, err`: `"cancelled"` when the user dismissed the chooser, `"<id> doesn't open <ext>"`, `"no app opens .<ext> files"`, `"no app opens folders"`, `"couldn't start the app"`. Picking an "Always use" row saves that default. Raises on a bad path, a missing file, or a bare extension |
+| `open_with(path)` | Always asks (Files' Ctrl+Enter), then opens. → `true, id` \| `nil, err` (`"cancelled"`, also when no app opens it) |
+| `choose(path [, opts])` | The chooser alone (waits): a dialog "Open <name> with" listing the handlers (default first, then exact matches, then `"*"` ones), plus "Always use <app>" rows for apps that aren't the default (not for `"*"` handlers). `opts.always = false` hides those. → `id, always` or nil (Esc, or nothing handles it) |
+| `handlers(path_or_ext)` | `{{id, name, command, title, default, any}, ...}` in the chooser's order; `any` marks a `"*"` match. `"mp3"`, `".mp3"` and `"folder"` work as well as a path |
+| `default(ext_or_path)` | The default app's id, or nil |
+| `defaults()` | `{ext = id, ...}` |
+| `set_default(ext, id_or_nil)` | → `true` \| `nil, err`. Any app may set a default for an extension that has none (or set the same one again); only built-in apps holding `system` or `files` (Settings, Files) may change or clear one. `id` must handle that extension. `ext` may also be a path |
+| `types()` | `{ext = {id, ...}, ...}`: every extension some app opens exactly, `"folder"` included, `"*"` not |
+
+Defaults are saved as `ext<TAB>id` lines in `/data/open.cfg`. Opening a folder path goes to the app that handles `"folder"` (Files, which shows it). Files only declares `"folder"`, so `apps.open(file, "com.tab5os.files")` returns `nil, "com.tab5os.files doesn't open <ext>"`; to show a file in Files, open its folder.
 
 ## Other modules
 
 | Module | Functions |
 |---|---|
 | `tb.timer` | `after(ms, fn)`, `every(ms, fn)` → id; `cancel(id)`; `sleep(ms)` (waits); `now()` (ms) |
-| `tb.fs` | `read(p)`, `write(p, s)` (atomic), `append(p, s)`, `list(p)` → `{name, dir, size}`, `stat(p)`, `exists(p)`, `remove(p)`, `mkdir(p)`, `rename(a, b)`. I/O errors return `nil, message` |
+| `tb.fs` | `read(p [, offset [, length]])` (a byte range since API level 4: up to `length` bytes, default and max 4 MB, from `offset`; fewer at the end), `write(p, s)` (atomic), `append(p, s)`, `list(p)` → `{name, dir, size}`, `stat(p)`, `exists(p)`, `remove(p)`, `mkdir(p)`, `rename(a, b)`. I/O errors return `nil, message` |
 | `tb.kv` | `get(key [, default])`, `set(key, value)`. Strings, numbers and booleans; `nil` deletes. Stored in `data:/kv.tsv`, written atomically, 256 KB cap |
 | `tb.sys` | `log(...)`, `toast(text)`, `app()` → `{id, name, version, slot}`, `mem()` → used, cap; `permission(p)` → bool (asks if needed; `permission("background")` for a package that lists `"background"` in `permissions` without `background = true` asks when the app needs it, and a grant takes effect at once: the Clock asks when the first alarm is set); `exit()` |
 | `tb.power` | `lock("screen"\|"cpu"\|"net")` → handle, `unlock(h)` → bool (only your own locks), `wake()` lights a dark or dimmed screen now (an alarm; needs `power.lock`), `state()` → `"active"`, `"dim"`, `"screen_off"`…, `battery()` → `{percent, volts, usb, charging_allowed, minutes_left}` (fields missing when unknown). Locks need `power.lock` (granted silently) and are dropped when the app exits. A `screen` lock keeps the screen from dimming and turning off; a `net` lock keeps Wi-Fi up while it's dark |
@@ -155,6 +217,7 @@ c:animate(function(c, dt, t) angle = angle + 90 * dt end)
 | `tb.imu` | `read()` → `{x, y, z, g, temp, orientation}`; `accel()` → x, y, z (g); `temp()` → °C; `orientation()` → `"face_up"`, `"face_down"`, `"landscape"`, `"landscape_flipped"`, `"portrait_left"` (turned a quarter left: right edge up), `"portrait_right"`. Chip axes against the screen: **+x toward the top edge, +y toward the right edge, +z into the glass**; the reading points up (flat on its back z ≈ −1, standing normally x ≈ +1), checked on the glass with the Level. Errors: `nil, "no imu"`. Polled only, no permission: every app shares one sample per 20 ms. **No interrupts** (`imu.on` raises): the BMI270's INT reaches the power controller and an active-low edge cuts main power |
 | `tb.rtc` | `now()` → seconds since 1970 (UTC, from the RX8130); `time()` → `{year, month, day, hour, min, sec, wday}` (UTC); `wake()` → `{rtc_ok, flag, alarm, timer, voltage_low, reset_reason, power_on, boot_count}` as found at boot. No permission. **No alarms** (`rtc.alarm` raises): the RX8130's /IRQ toggles main power on a running board. Use `tb.timer`, or a service with a `timer:` trigger |
 | `tb.settings` (`system`, **built-in apps only**) | Settings for the Settings app: `wifi()`, `wifi_saved()`, `wifi_scan()` (waits) → `{ssid, rssi, channel, secure}`, `wifi_join(ssid, pass [, prio])`, `wifi_forget(ssid)`, `wifi_enable(on)`, `wifi_reconnect()`, `ble()`, `ble_enable(on)`, `devsrv()` (host, IP, pairing code), `devsrv_enable(on)`, `display()` / `set_theme(dark)` / `set_rot180(on)`, `power()` / `set_power{dim_s=, off_s=, softoff_min=, dim_level=, care=}`, `tz()` / `set_tz(posix)` (`""` = unset), `keyboard()` / `set_keyboard(brightness, "auto"\|"off"\|"rrggbb")` (saved in `/data/settings/kbd`), `about()`, `battery()` (the whole gauge), `battery_history([n])` → samples `{ago_s, pct, mv, ma, usb}` (one every 30 s since boot, 24 h kept), period; `locks()` → `{kind, name, owner, app}` |
+| `tb.apps` (any app) | Opening files with other apps: `open(path [, id])`, `open_with(path)`, `choose(path [, opts])`, `handlers(path_or_ext)`, `default(ext_or_path)`, `defaults()`, `set_default(ext, id_or_nil)`, `types()`. See [Opening files](#opening-files-and-handling-file-types). Every other `tb.apps` function needs `system` |
 | `tb.apps` (`system`, **built-in apps only**) | `list()` (packages with version, dir, bundled, running, permissions, commands, selfcheck), `find(id)`, `running()`, `granted(id)`, `grant(id, perm)` (declared ones only), `revoke(id, perm)` (from the next start), `launch(id [, cmd])`, `stop(id)`, `rescan()`, and waiting: `relaunch(id)` (stop, rescan, launch), `clear_data(id)`, `uninstall(id [, keep_data])` (only `/sd/apps` packages), `data_size(id)` |
 | `tb.files` (`files`, **built-in apps only**) | Whole-tree jobs on app paths, all waiting: `copy(src, dst)`, `move(src, dst)` (rename, or copy + delete across filesystems), `delete(path)`, `size(path)` → `{bytes, files, dirs}`; `human(n)`. Roots themselves can't be deleted; a folder can't be copied into itself. Files copy in 64 KB chunks on the storage worker, so other apps' I/O keeps going |
 | `tb.term` (`system`, **built-in apps only**) | `console(line)` → output, exit code (-1 unknown command): a console command with its output captured; `eval(id, code)` → output, ok: Lua inside a running app (like `tbctl repl`) |
@@ -232,7 +295,7 @@ r:stop()  r:wait()  r:level()  r:info()                -- info: state, ms, bytes
 
 ## `tb.usb`
 
-Devices on the USB-A port. Every call needs the `usb.host` permission (asked once: "devices on the USB-A port"). Sample: the `usbcheck` app.
+Devices on the USB-A port. Every call needs the `usb.host` permission (asked once: "<App> wants to use devices on the USB-A port."). Sample: the `usbcheck` app.
 
 ```lua
 local usb = require "tb.usb"
@@ -331,7 +394,7 @@ One session of each kind (monitor, ESP-NOW, CSI, AP) at a time, system-wide; a s
 
 ## `tb.usbdev`
 
-USB-C device mode. The USB-C port is normally the USB console; a gadget takes it over (and the audio pins with it: no sound until it closes). One gadget at a time for the whole system: the status bar shows `USB-DEV`. Every call except `check` needs `usb.device` (asked once: "making the USB-C port act as a USB device (stops sound)").
+USB-C device mode. The USB-C port is normally the USB console; a gadget takes it over (and the audio pins with it: no sound until it closes). One gadget at a time for the whole system: the status bar shows `USB-DEV`. Every call except `check` needs `usb.device` (asked once: "<App> wants to make the USB-C port act as a USB device (sound stops meanwhile).").
 
 ```lua
 local ud = require "tb.usbdev"
@@ -400,11 +463,11 @@ All four modules require the `net` permission (silent, declared in `manifest.tom
 
 ## Permissions
 
-**Built-in apps only: `system` and `files`.** They reach other apps' data, the whole SD card and the system settings, so only packages in the firmware image (`/sys/apps/...`) may hold them; they are granted without a prompt. The same id installed in `/sd/apps` gets "permission 'system' is only for built-in apps". `system` unlocks `tb.settings`, `tb.apps`, `tb.term` and `tb.bridge`. `files` unlocks `tb.files` and four more `tb.fs` roots: `sd:/` (`/sd`), `usb:/` (`/usb`, when the USB stream mounts a drive), `appdata:/` (`/data/appdata`, every app's data) and `sys:/` (the read-only image bundle). `/data/perms`, `/data/net` and the rest of `/data` stay out of reach (App Manager edits permissions through `tb.apps`).
+**Built-in apps only: `system` and `files`.** They reach other apps' data, the whole SD card and the system settings, so only packages in the firmware image (`/sys/apps/...`) may hold them; they are granted without a prompt. The same id installed in `/sd/apps` gets "permission 'system' is only for built-in apps". `system` unlocks `tb.settings`, `tb.apps` (except opening files, which any app may do), `tb.term` and `tb.bridge`. `files` unlocks `tb.files` and four more `tb.fs` roots: `sd:/` (`/sd`), `usb:/` (`/usb`, when the USB stream mounts a drive), `appdata:/` (`/data/appdata`, every app's data) and `sys:/` (the read-only image bundle). `/data/perms`, `/data/net` and the rest of `/data` stay out of reach (App Manager edits permissions through `tb.apps`).
 
 **Bluetooth:** `ble` (scan, connect, GATT client, bonds), `ble.peripheral` (advertise, GATT servers, MIDI, Nordic UART), `ble.hid` (the HID device; built-in apps holding `system` don't need it), `ble.hci` (raw HCI and capture: developer mode plus a prompt in every run, never saved).
 
-Permissions must be declared in the manifest (12 at most). Using an undeclared one is an error. Port permissions are listed under [Ports](#ports-m6). Camera: `camera` (tb.camera, tb.media), `storage:pictures` (photos in `home:/pictures`), `storage:videos` (recordings in `home:/videos`). `net`, `notify` and `power.lock` are granted silently. Everything else asks the first time, with "Allow `<name>`?" [Deny] [Allow]. An Allow is saved in `/data/perms/<id>`; a Deny lasts until the app restarts. To reset an app's answers, delete `/data/perms/<id>` (console: `fs rm /data/perms/<id>`). Audio: playing sound needs no permission; `tb.audio.record` (like `tb.media.claim("microphone")`) needs `microphone`.
+Permissions must be declared in the manifest (12 at most). Using an undeclared one is an error. Port permissions are listed under [Ports](#ports-m6). Camera: `camera` (tb.camera, tb.media), `storage:pictures` (photos in `home:/pictures`), `storage:videos` (recordings in `home:/videos`). `net`, `notify` and `power.lock` are granted silently. Everything else asks the first time, with a dialog "Allow <App>?", "<App> wants to <what it does>." [Deny] [Allow] (for example "Recorder wants to use the microphones.", "Clock wants to keep running in the background."). An Allow is saved in `/data/perms/<id>`; a Deny lasts until the app restarts. To reset an app's answers, delete `/data/perms/<id>` (console: `fs rm /data/perms/<id>`). Audio: playing sound needs no permission; `tb.audio.record` (like `tb.media.claim("microphone")`) needs `microphone`.
 
 **Wi-Fi:** `location.wifi` (scan, survey, FTM, a BSSID in `status()`), `wifi.ap`, `wifi.espnow`, `wifi.csi` ask once; `wifi.manage` (join, link settings, TWT) is for built-in apps only; `wifi.monitor` and `wifi.tx` need developer mode and ask in every run of the app (never saved).
 

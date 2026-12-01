@@ -16,17 +16,22 @@ An app can't touch another app's memory or files.
 id          = "com.yourname.weather"   # unique; reverse-DNS style. Data and permissions are keyed by it
 name        = "Weather"                # at most 39 bytes
 version     = "1.2.0"
-api         = 1                        # lowest Tab5OS app API level you need
+api         = 2                        # lowest Tab5OS app API level you need
 entry       = "main.lua"
 summary     = "Forecast for where you are"
 memory_mb   = 2                        # heap cap, at most 12
 permissions = ["net"]
+
+icon        = "wifi"                   # Home tile: an icon name or up to 3 characters
+color       = "#0EA5E9"
 
 [[commands]]                           # in the command palette; arrive in on_command(id)
 id    = "refresh"
 title = "Refresh forecast"
 keys  = "Ctrl+R"
 ```
+
+To open files other apps hand you (Files, `tb.apps.open`), add `[[handlers]]` with `ext = ["csv"]`; the file arrives as `on_command("open", path)`. See "Opening files and handling file types" in the [API reference](api-reference.md).
 
 `tab5 check` validates all of this against the limits the device enforces.
 
@@ -67,7 +72,7 @@ These are globals the runtime calls if you define them:
 
 | | When |
 |---|---|
-| `on_command(id)` | A manifest command ran: from the palette, from `tab5 test`, or from another app's launch |
+| `on_command(id, arg)` | A manifest command ran: from the palette, from `tab5 test`, or from another app's launch. `arg` is the file's path when another app opened a file with yours (`[[handlers]]`), else nil |
 | `on_suspend()` | Your window has been off screen for 10 s and the app is about to freeze. Save state here |
 | `on_resume()` | It's back on screen |
 | `on_trigger(name)` | A service only: a timer or GPIO trigger fired |
@@ -78,7 +83,7 @@ These are globals the runtime calls if you define them:
 
 `tb.ui` builds native widgets from Lua tables:
 - layout: `column`, `row`, `split`;
-- content: `text`, `field`, `button`, `toggle`, `list`, `progress`, `chart`, `code`;
+- content: `text`, `field`, `button`, `toggle`, `list`, `progress`, `chart`, `code`, `image` (JPEG/PNG/BMP);
 - `canvas`, for custom drawing.
 
 `ui.state` holds values that widgets bind to with `s.bind.key`. When you assign `s.key`, every bound widget updates.
@@ -88,7 +93,7 @@ The Tab5 is keyboard-first:
 - add window commands with `win:command{...}` (they show in the palette and the Alt overlay);
 - tap also works.
 
-Screen: 1280×720. Your window may be full screen, half of a split or an overlay corner, so lay out from the sizes you're given (`c:size()` on a canvas), not from constants.
+Screen: 1280×720. Your window may be full screen, half of a split or an overlay corner, so lay out from the sizes you're given, not from constants: `ui.window{ on_resize = fn(win, w, h) }` runs whenever the window's size changes, `win:compact()` says it's narrower than 720 px (hide a split's sidebar with `split.left:hide(true)`), and a canvas has `c:size()`.
 
 **Canvas:**
 - draw in `on_draw`, call `c:redraw()` when something changed, and use `c:animate(fn)` only while something moves;

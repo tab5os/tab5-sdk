@@ -65,7 +65,7 @@ tab5 install              # copy both to the SD card, then App Manager > Install
 
 Keep your key. Updates to an app must be signed with the same key that signed the version users already have.
 
-> **Current firmware:** Tab5OS devices so far trust only the first-party keys built into the firmware. A package signed with your own key installs as *unsigned*: App Manager asks the user before installing it. Devices will trust developer keys (pinned to the app id at first install) once firmware with API level 2 ships. Until then, signing still pays off: the app index and future firmware check it.
+> **Current firmware:** Tab5OS devices so far trust only the first-party keys built into the firmware. A package signed with your own key installs as *unsigned*: App Manager asks the user before installing it. Devices will trust developer keys (pinned to the app id at first install) once the firmware supports it. Until then, signing still pays off: the app index and future firmware check it.
 
 ## Commands
 
@@ -102,8 +102,8 @@ Keep your key. Updates to an app must be signed with the same key that signed th
 
 ## API levels
 
-Each Tab5OS firmware supports one app API level (`tb.sys.api()` once level 2 ships). Before that, every firmware is level 1. Put the lowest level your app needs in the manifest (`api = 1`). Devices with older firmware will refuse to launch it and say why, instead of failing halfway. This SDK describes level 1.
+Each Tab5OS firmware supports one app API level. Put the lowest level your app needs in the manifest (`api = 2`). This SDK describes level 2: level 1 plus window `on_resize` / `size()` / `compact()`, `ui.image`, `ui.text{ellipsis}`, `field:set_placeholder`, choice-list dialogs, opening files with other apps (`tb.apps.open`, `[[handlers]]`, `on_command(id, arg)`) and the Home `icon` / `color` keys. The firmware doesn't check `api` yet (and has no `tb.sys.api()`), so on older firmware a level-2 call fails when it runs; keep `api = 1` and avoid those calls if you need to support it.
 
 ## For SDK maintainers
 
-The types and the API reference come from Tab5OS. When the firmware's API changes, update them here, bump `API_LEVEL` in `src/tab5/__init__.py` and the version, then tag a release. See `scripts/sync-from-tab5os.sh`.
+The types and the API reference come from Tab5OS. When the firmware's API changes, update them here, bump `API_LEVEL` in `src/tab5/__init__.py` and the version, then tag a release. See [MAINTAINERS.md](MAINTAINERS.md).

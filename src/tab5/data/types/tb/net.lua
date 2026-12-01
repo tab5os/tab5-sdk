@@ -103,10 +103,12 @@ function Udp:close() end
 ---@class tb.net
 local net = {}
 
----Resolve a host name to an IPv4 string. Blocks. Needs `net`.
+---Resolve a host name to an IP string (IPv4 unless family says otherwise;
+---tailnet names too while Tailscale runs). Blocks. Needs `net`.
 ---@param host string
+---@param family? integer  # 4 (default), 6, or 0 for either
 ---@return string|nil ip, string? err
-function net.resolve(host) end
+function net.resolve(host, family) end
 
 ---Open a TCP or TLS connection. Blocks up to the timeout. Needs `net`.
 ---@param host string

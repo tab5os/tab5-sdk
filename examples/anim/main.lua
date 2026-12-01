@@ -3,6 +3,8 @@
 -- rate, the UI-side paint time and the Lua time per frame.
 --   N / 1-4  scene: Orbits, Bounce, Wave, Sprites
 --   + / -    more / fewer objects        P  pause       H  hide the readout
+--   B        run the four-scene benchmark  (all in Ctrl+Space and hold-Alt)
+-- Pausing stops the animation: a paused canvas costs nothing.
 -- It also plays a "media" audio stream and can take the camera, to show the
 -- sharing policy (inspect the globals below with `tab5 eval`).
 local ui    = require "tb.ui"
@@ -21,7 +23,7 @@ local counts = { 6, 14, 24, 40 }             -- objects per scene (+ / -)
 local LIMITS = { { 1, 9 }, { 1, 60 }, { 8, 48 }, { 4, 400 } }
 local t = 0                                  -- scene time, s
 local audio_state = "playing"
-local hud_text, hud_t = "", 0
+local hud_text, hud_short, hud_t = "", "", 0
 local W, H = 0, 0
 
 local PAL = { "#f5a524", "#4cc2ff", "#ff6b8b", "#7ee081", "#b68cff", "#ffd166", "#5ce1e6", "#ff9f5a", "#9bb0ff" }
@@ -179,18 +181,17 @@ local function draw(c, w, h)
   elseif scene == 3 then wave_draw(c)
   else sprites_draw(c, cx, cy, R) end
   if hud then
-    local compact = w < 500
+    local compact = w < 560
     c:text(16, 12, SCENES[scene], "text", compact and "body" or "title")
-    c:text(16, compact and 44 or 52, hud_text, "dim", "small")
-    if not compact then
-      c:text(w - 16, h - 12, "N scene   + / - objects   P pause   H hide", "dim", "small", "rb")
-      c:text(w - 16, 12, "audio: " .. audio_state, "dim", "small", "rt")
+    if h >= 260 or paused then        -- an overlay corner: just the scene's name
+      c:text(16, compact and 44 or 52, paused and "Paused · P resumes" or (compact and hud_short or hud_text), "dim", "small")
     end
-    if paused then c:text(w / 2, 18, "PAUSED", "warn", "body", "ct") end
+    if not compact then c:text(w - 16, 12, "Audio " .. audio_state, "dim", "small", "rt") end
   end
   lua_ms = (clock() - t0) * 1000
 end
 
+local pick   -- forward
 local win = ui.window{ title = "Animator", ui.canvas{ id = "cv", grow = 1, on_draw = draw,
   on_resize = function(c, w, h) W, H = w, h; reset_scene() end,
   on_press = function(c, x, y)
@@ -201,12 +202,12 @@ local win = ui.window{ title = "Animator", ui.canvas{ id = "cv", grow = 1, on_dr
         if dx * dx + dy * dy < 160 * 160 then b.vy = b.vy - 420; b.vx = b.vx + dx * 2 end
       end
     else
-      scene = scene % #SCENES + 1; reset_scene()
+      pick(scene % #SCENES + 1)
     end
   end } }
 local canvas = win:find("cv")
 
-canvas:animate(function(c, dt, now)
+local function frame(c, dt, now)
   frames = frames + 1
   if not paused then
     t = t + dt
@@ -214,20 +215,32 @@ canvas:animate(function(c, dt, now)
   end
   if now - hud_t >= 250 or now < hud_t then
     hud_t = now
-    hud_text = string.format("%.0f fps · paint %.1f ms · Lua %.1f ms · %d %s", c:fps(), c:draw_ms(), lua_ms,
+    local fps = c:fps() >= 1 and string.format("%.0f", c:fps()) or "–"
+    hud_text = string.format("%s fps · paint %.1f ms · Lua %.1f ms · %d %s", fps, c:draw_ms(), lua_ms,
                              counts[scene], scene == 3 and "bars" or scene == 1 and "planets" or "objects")
+    hud_short = string.format("%s fps · %d %s", fps, counts[scene],
+                              scene == 3 and "bars" or scene == 1 and "planets" or "objects")
   end
-end)
+end
+canvas:animate(frame)
 
-local function pick(i) scene = i; reset_scene() end
+local function set_paused(p)
+  paused = p
+  if paused then canvas:animate(nil) else canvas:animate(frame) end
+  canvas:redraw()
+end
+
+pick = function(i) scene = i; reset_scene(); canvas:redraw() end
 local function more(d)
   local lo, hi = LIMITS[scene][1], LIMITS[scene][2]
   local step = scene == 4 and max(4, counts[4] // 4) or (scene == 3 and 4 or 1)
   counts[scene] = max(lo, min(hi, counts[scene] + d * step))
   reset_scene()
+  canvas:redraw()
 end
 local function run_benchmark()
-  local saved = scene
+  local saved, was_paused = scene, paused
+  if paused then set_paused(false) end
   local results = {}
   local tmr = require "tb.timer"
   for i = 1, #SCENES do
@@ -236,16 +249,17 @@ local function run_benchmark()
     results[#results + 1] = string.format("%s: %.0f fps (paint %.1f ms)", SCENES[i], canvas:fps(), canvas:draw_ms())
   end
   pick(saved)
-  ui.dialog("Animator Benchmark", table.concat(results, "\n"), { "OK" })
+  if was_paused then set_paused(true) end
+  ui.dialog("Benchmark", table.concat(results, "\n"), { "OK" })
 end
 win:command{ id = "next", title = "Next scene", keys = "n", fn = function() pick(scene % #SCENES + 1) end }
 for i = 1, #SCENES do win:command{ id = "s" .. i, title = "Scene: " .. SCENES[i], keys = tostring(i), fn = function() pick(i) end } end
 win:command{ id = "more", title = "More objects", keys = "+", fn = function() more(1) end }
 win:on_key("=", function() more(1) end)
 win:command{ id = "less", title = "Fewer objects", keys = "-", fn = function() more(-1) end }
-win:command{ id = "pause", title = "Pause / resume", keys = "p", fn = function() paused = not paused end }
-win:command{ id = "hud", title = "Toggle HUD", keys = "h", fn = function() hud = not hud end }
-win:command{ id = "bench", title = "Run 4-scene benchmark", keys = "b", fn = run_benchmark }
+win:command{ id = "pause", title = "Pause / resume", keys = "p", fn = function() set_paused(not paused) end }
+win:command{ id = "hud", title = "Show / hide the readout", keys = "h", fn = function() hud = not hud; canvas:redraw() end }
+win:command{ id = "bench", title = "Run the four-scene benchmark", keys = "b", fn = run_benchmark }
 
 stream = media.audio("media", function(what)
   audio_events[#audio_events + 1] = what

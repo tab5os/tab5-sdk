@@ -18,10 +18,13 @@ local fs = {}
 ---@field dir boolean
 ---@field size integer
 
----Reads a whole file (4 MB max).
+---Reads a whole file (4 MB max), or with `offset` up to `length` bytes from there
+---(API level 4; default and max 4 MB; fewer at the end of the file, "" past it).
 ---@param path tb.fs.Path
+---@param offset? integer
+---@param length? integer
 ---@return string|nil data, string? err
-function fs.read(path) end
+function fs.read(path, offset, length) end
 
 ---Writes a whole file, atomically (replaces it).
 ---@param path tb.fs.Path

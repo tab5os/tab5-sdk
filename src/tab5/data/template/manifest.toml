@@ -6,7 +6,14 @@ entry       = "main.lua"
 summary     = "What {{name}} does, in one line"
 memory_mb   = 2
 permissions = []
+# icon      = "edit"                # Home tile: an icon name (audio, image, folder, ...) or up to 3 characters
+# color     = "#3B82F6"
 
 [[commands]]
 id    = "selfcheck"
 title = "Self-check"
+
+# Files this app opens (another app's tb.apps.open calls on_command("open", path)):
+# [[handlers]]
+# ext   = ["txt", "md"]
+# title = "Read"

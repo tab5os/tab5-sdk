@@ -13,11 +13,23 @@ from dataclasses import dataclass, field
 
 MAX_ID, MAX_NAME, MAX_VERSION, MAX_ENTRY = 63, 39, 15, 31
 MAX_CMDS, MAX_CMD_ID, MAX_CMD_TITLE, MAX_CMD_KEYS = 8, 23, 47, 23
-MAX_PERMS, MAX_PERM_LEN, MAX_TRIGGERS, MAX_MEMORY_MB = 12, 31, 4, 12
+MAX_PERMS, MAX_PERM_LEN, MAX_TRIGGERS, MAX_MEMORY_MB = 16, 31, 4, 12
+MAX_ARRAY, MAX_ARRAY_STR = 24, 31          # any array: entries kept, bytes per entry
+MAX_HANDLERS, MAX_HANDLER_EXT, MAX_HANDLER_CMD, MAX_HANDLER_TITLE = 3, 94, 15, 23
+MAX_ICON, ICON_TEXT_CHARS = 11, 3
 
 TOP_KEYS = {"id", "name", "version", "entry", "memory_mb", "permissions", "background",
-            "summary", "api", "min_os", "orientation"}
-TABLES = {"commands", "service"}
+            "summary", "api", "min_os", "orientation", "icon", "color"}
+TABLES = {"commands", "service", "handlers"}
+HANDLER_KEYS = {"ext", "command", "title"}
+
+# Launcher icon names (tab5os tb_shell_home.c k_symbol_names); anything else is shown as text.
+ICON_NAMES = {"audio", "video", "list", "power", "settings", "home", "download", "drive", "refresh", "image",
+              "tint", "play", "eye", "warning", "shuffle", "folder", "upload", "call", "mail", "charge", "bell",
+              "keyboard", "gps", "location", "file", "wifi", "battery", "usb", "bluetooth", "trash", "edit", "sd",
+              "loop", "copy", "save", "bars"}
+COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+EXT_RE = re.compile(r"^[a-z0-9_+-]+$")
 
 # Permissions (API level 1).
 SILENT = {"net", "notify", "power.lock"}
@@ -35,8 +47,9 @@ PATTERNS = [
     (re.compile(r"usb\.raw:[0-9a-f]{4}:[0-9a-f]{4}$"), "dev"),
 ]
 
-# Modules only the built-in apps may load.
-BUILT_IN_MODULES = {"tb.apps", "tb.settings", "tb.term", "tb.files", "tb.bridge"}
+# Modules only the built-in apps may load. (tb.apps is open to every app since API level 2 for
+# opening files; its other functions still need `system`.)
+BUILT_IN_MODULES = {"tb.settings", "tb.term", "tb.files", "tb.bridge"}
 
 ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 TRIGGER_RE = re.compile(r"^(timer:\d+[smh]|gpio:(porta|bus|ext|stamp)\.G\d+(:(rising|falling|both))?)$")
@@ -97,6 +110,11 @@ def _str(rep, m, key, limit, required=True, where="manifest"):
     return v
 
 
+def _read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def lua_files(folder):
     for root, dirs, files in os.walk(folder):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("dist", "node_modules")]
@@ -149,6 +167,14 @@ def check(folder, known_modules=()):
     if "background" in m and not isinstance(m["background"], bool):
         rep.err("manifest: `background` must be true or false")
 
+    icon = _str(rep, m, "icon", MAX_ICON, required=False)
+    if icon and icon not in ICON_NAMES and len(icon) > ICON_TEXT_CHARS:
+        rep.warn(f"manifest: `icon` {icon!r} isn't an icon name, so it's shown as text and only "
+                 f"{ICON_TEXT_CHARS} characters fit (names: {', '.join(sorted(ICON_NAMES))})")
+    color = m.get("color")
+    if color is not None and not (isinstance(color, str) and COLOR_RE.match(color)):
+        rep.err(f"manifest: `color` {color!r} must be \"#rrggbb\" (the device ignores or misreads anything else)")
+
     perms = m.get("permissions", [])
     if not isinstance(perms, list) or not all(isinstance(p, str) for p in perms):
         rep.err("manifest: `permissions` must be a list of strings")
@@ -183,6 +209,8 @@ def check(folder, known_modules=()):
             rep.err(f"{where}: duplicate id {cid!r}")
         seen.add(cid)
 
+    _check_handlers(m, rep, folder)
+
     svc = m.get("service")
     if svc is not None:
         if not isinstance(svc, dict):
@@ -205,6 +233,57 @@ def check(folder, known_modules=()):
 
     _check_lua(folder, rep, set(known_modules))
     return m, rep
+
+
+def _check_handlers(m, rep, folder):
+    hs = m.get("handlers", [])
+    if not isinstance(hs, list) or not all(isinstance(h, dict) for h in hs):
+        rep.err("manifest: use [[handlers]] (an array of tables)")
+        return
+    if len(hs) > MAX_HANDLERS:
+        rep.err(f"manifest: {len(hs)} handlers; the device keeps the first {MAX_HANDLERS}")
+    for i, h in enumerate(hs, 1):
+        where = f"handlers[{i}]"
+        for k in h:
+            if k not in HANDLER_KEYS:
+                rep.warn(f"{where}: unknown key `{k}` (the device ignores it)")
+        _str(rep, h, "command", MAX_HANDLER_CMD, required=False, where=where)
+        _str(rep, h, "title", MAX_HANDLER_TITLE, required=False, where=where)
+        ext = h.get("ext")
+        if ext is None:
+            rep.err(f"{where}: `ext` is missing; the device refuses the whole manifest")
+            continue
+        if isinstance(ext, str):
+            ext = [ext]
+        if not isinstance(ext, list) or not all(isinstance(e, str) for e in ext):
+            rep.err(f"{where}: `ext` must be a list of strings")
+            continue
+        if len(ext) > MAX_ARRAY:
+            rep.err(f"{where}: {len(ext)} extensions; the device keeps the first {MAX_ARRAY}")
+            ext = ext[:MAX_ARRAY]
+        used, dropped, kept = 0, [], 0
+        for e in ext:
+            if len(e.encode()) > MAX_ARRAY_STR:
+                rep.err(f"{where}: extension {e!r} is longer than {MAX_ARRAY_STR} bytes (the device cuts it)")
+            n = e[1:] if e.startswith(".") else e
+            n = n.lower()
+            if not n:
+                rep.warn(f"{where}: empty extension {e!r} (ignored)")
+                continue
+            if n != "*" and not EXT_RE.match(n):
+                rep.warn(f"{where}: extension {e!r} has characters a file extension can't match")
+            if used + len(n.encode()) + 1 > MAX_HANDLER_EXT:
+                dropped.append(e)
+                continue
+            used += len(n.encode()) + 1
+            kept += 1
+        if dropped:
+            rep.err(f"{where}: `ext` is over {MAX_HANDLER_EXT} bytes (one comma after each); "
+                    f"the device drops {', '.join(dropped)}")
+        if not kept:
+            rep.err(f"{where}: `ext` has no extensions; the device refuses the whole manifest")
+    if hs and not any("on_command" in _read(p) for p in lua_files(folder)):
+        rep.warn("manifest: [[handlers]] without an `on_command` function: opened files arrive as on_command(command, path)")
 
 
 def _check_lua(folder, rep, known):

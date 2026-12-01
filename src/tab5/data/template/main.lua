@@ -28,8 +28,9 @@ ui.window{ title = "{{name}}",
 function on_suspend() kv.set("count", count) end
 function on_resume() s.status = "Welcome back" end
 
--- Manifest [[commands]] arrive here (command palette, `tab5 test`).
-function on_command(id)
+-- Manifest [[commands]] arrive here (command palette, `tab5 test`); a [[handlers]] entry
+-- gets on_command("open", path) when another app opens a file with this one.
+function on_command(id, arg)
   if id == "selfcheck" then
     local sc = require("tb.selfcheck").new()
     local before = count

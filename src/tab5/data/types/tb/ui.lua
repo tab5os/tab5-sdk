@@ -13,7 +13,7 @@ local ui = {}
 ---Horizontal `l`/`c`/`r` then vertical `t`/`m`/`b`; a leading `+` makes x, y relative to the previous text.
 ---@alias tb.ui.Align "lt"|"lm"|"lb"|"ct"|"cm"|"cb"|"rt"|"rm"|"rb"|"+lt"|"+lm"|"+lb"|"+ct"|"+cm"|"+cb"|"+rt"|"+rm"|"+rb"|string
 ---@alias tb.ui.TextStyle "body"|"title"|"display"|"dim"|"small"|"mono"
----@alias tb.ui.Kind "window"|"column"|"row"|"split"|"pane"|"text"|"field"|"button"|"toggle"|"list"|"code"|"progress"|"chart"|"keys"|"canvas"
+---@alias tb.ui.Kind "window"|"column"|"row"|"split"|"pane"|"text"|"field"|"button"|"toggle"|"list"|"code"|"progress"|"chart"|"keys"|"canvas"|"image"|"terminal"
 
 -- ---- state / bind ----------------------------------------------------------------
 
@@ -43,6 +43,7 @@ local ui = {}
 
 ---@class tb.ui.WindowOpts
 ---@field title? string     # default: the package name
+---@field on_resize? fun(win: tb.ui.Window, w: integer, h: integer) # size in px once laid out, then on every change (split, overlay, full screen)
 ---@field [integer] tb.ui.Spec
 
 ---@class tb.ui.ContainerOpts: tb.ui.CommonOpts
@@ -58,12 +59,14 @@ local ui = {}
 ---@field text? string|number|tb.ui.Binding
 ---@field style? tb.ui.TextStyle
 ---@field wrap? boolean
+---@field ellipsis? boolean # one line, "…" past the width it gets (the row's rest with grow, else the full width); wrap wins
 
 ---@class tb.ui.FieldOpts: tb.ui.CommonOpts
 ---@field [1]? string       # placeholder
 ---@field placeholder? string
 ---@field text? string
 ---@field keys? boolean     # Up/Down/PgUp/PgDn go to on_key instead of moving focus
+---@field password? boolean # show dots instead of the text (API level 3)
 ---@field on_submit? fun(w: tb.ui.Field, text: string)
 ---@field on_change? fun(w: tb.ui.Field, text: string)
 ---@field on_key? fun(w: tb.ui.Field, key: integer, name: string, mods: integer)
@@ -85,6 +88,7 @@ local ui = {}
 ---@field items? string[]|tb.ui.Binding # "text\thint" shows a right-aligned hint; 4096 max
 ---@field on_select? fun(w: tb.ui.List, i: integer, item: string?)
 ---@field on_activate? fun(w: tb.ui.List, i: integer, item: string?)
+---@field style? "mono" # monospace rows (the hint keeps the small font; API level 2)
 
 ---@class tb.ui.CodeInfo
 ---@field line integer
@@ -101,6 +105,35 @@ local ui = {}
 ---@field numbers? boolean  # line numbers (default true)
 ---@field max_lines? integer # 0 = unlimited; else append() trims the top (scrollback)
 ---@field on_change? fun(w: tb.ui.CodeEditor, info: tb.ui.CodeInfo)
+
+---@class tb.ui.TerminalTheme
+---@field fg? integer       # 0xRRGGBB (default Ghostty's 0xc5c8c6)
+---@field bg? integer       # default 0x1d1f21
+---@field cursor? integer
+---@field ansi? integer[]   # the 16 ANSI colors
+
+---A terminal (API level 3): xterm-compatible emulator with truecolor, styled
+---underlines, OSC 8 links, OSC 52 clipboard, synchronized output, mouse
+---reporting, and the kitty keyboard and graphics protocols. Keys go to the
+---host (or on_input), touch scrolls the history, long-press-drag copies,
+---Ctrl+Shift+C/V copy and paste, Shift+PgUp/PgDn scroll.
+---@class tb.ui.TerminalOpts: tb.ui.CommonOpts
+---@field font? string             # app path of an LVGL binary font (monospace); default the system mono font
+---@field font_bold? string
+---@field font_italic? string
+---@field font_bold_italic? string
+---Fallback fonts for characters the faces lack (CJK, emoji), tried in order;
+---up to 6 (LVGL fonts hold at most 1 MB of bitmaps, so big sets come in parts).
+---Wide characters are centred in their two cells.
+---@field font_fallback? string|string[]
+---@field scrollback? integer      # lines, default 2000
+---@field on_input? fun(t: tb.ui.Terminal, bytes: string)   # keys/replies when no stream is attached
+---@field on_resize? fun(t: tb.ui.Terminal, cols: integer, rows: integer, px_w: integer, px_h: integer)
+---@field on_title? fun(t: tb.ui.Terminal, title: string)
+---@field on_bell? fun(t: tb.ui.Terminal)
+---@field on_closed? fun(t: tb.ui.Terminal)                 # the attached stream ended
+---@field on_notify? fun(t: tb.ui.Terminal, title: string, body: string)  # OSC 9 / 777
+---@field on_link? fun(t: tb.ui.Terminal, uri: string)      # a tapped OSC 8 link
 
 ---@class tb.ui.ProgressOpts: tb.ui.CommonOpts
 ---@field value? integer    # default 0
@@ -121,6 +154,37 @@ local ui = {}
 ---@field on_press? fun(c: tb.ui.Canvas, x: integer, y: integer)  # canvas coordinates
 ---@field on_resize? fun(c: tb.ui.Canvas, w: integer, h: integer) # then on_draw runs
 
+---@class tb.ui.ImageOpts: tb.ui.CommonOpts
+---@field path? string      # loaded once the box has a size (errors are dropped; call load() to see them)
+---@field on_press? fun(img: tb.ui.Image, x: integer, y: integer)  # box coordinates
+---@field on_resize? fun(img: tb.ui.Image, w: integer, h: integer) # the picture isn't refitted: load() again here
+
+---@class tb.ui.ImageInfo
+---@field width integer     # the file's size
+---@field height integer
+---@field shown_w integer   # the size shown (fits the box, never enlarged)
+---@field shown_h integer
+---@field ms integer        # decode time
+---@field hw boolean        # decoded by the hardware JPEG decoder
+
+---@class tb.ui.PictureOpts
+---@field width? integer    # fit inside width x height (never enlarged; 0/nil: 1280)
+---@field height? integer
+---@field crop? boolean     # fill width x height exactly, cutting the centre (square thumbnails)
+---@field offset? integer   # the picture starts here in the file (art embedded in an MP3 / FLAC)
+---@field length? integer   # and is this long (0/nil: to the end)
+
+---A decoded picture for `c:image` (API level 4). Freed by `close()` or when collected; a frame on
+---screen that draws it keeps it alive until it is replaced.
+---@class tb.ui.Picture
+local Picture = {}
+---The decoded size (what `c:image` draws).
+---@return integer w, integer h
+function Picture:size() end
+---@return tb.ui.ImageInfo
+function Picture:info() end
+function Picture:close() end
+
 ---@class tb.ui.CommandOpts
 ---@field id string         # < 24 chars; also passed to on_command
 ---@field title? string     # default: id
@@ -131,7 +195,7 @@ local ui = {}
 ---@class tb.ui.DialogOpts
 ---@field title? string
 ---@field body? string
----@field buttons? string[] # up to 3; default {"OK"}
+---@field buttons? string[] # default {"OK"}; up to 3 in a row; more (8 max, the rest dropped) or any "Name\thint" make a vertical choice list
 
 ---@class tb.ui.NotifyOpts
 ---@field title? string
@@ -185,6 +249,10 @@ function Widget:list(spec) end
 ---@param spec? tb.ui.CodeOpts
 ---@return tb.ui.CodeEditor
 function Widget:code(spec) end
+---Add a terminal child (API level 3).
+---@param spec? tb.ui.TerminalOpts
+---@return tb.ui.Terminal
+function Widget:terminal(spec) end
 ---Add a progress bar child.
 ---@param spec? tb.ui.ProgressOpts
 ---@return tb.ui.Progress
@@ -201,6 +269,10 @@ function Widget:keys(spec) end
 ---@param spec? tb.ui.CanvasOpts
 ---@return tb.ui.Canvas
 function Widget:canvas(spec) end
+---Add an image child.
+---@param spec? tb.ui.ImageOpts
+---@return tb.ui.Image
+function Widget:image(spec) end
 
 ---Text getter (shadow copy, never waits). On a canvas `text(...)` draws instead.
 ---@return string?
@@ -242,10 +314,23 @@ function Window:command(t) end
 ---@param key string
 ---@param fn fun()
 function Window:on_key(key, fn) end
+---The window's size in px (0, 0 until the first on_resize).
+---@return integer w, integer h
+function Window:size() end
+---True when the window is narrower than px (default 720): a split pane or an overlay. False until the size is known.
+---@param px? integer
+---@return boolean
+function Window:compact(px) end
 
+---Two panes. `split.left:hide(true)` collapses the sidebar (the right pane takes the width); hiding only what's inside leaves an empty strip.
 ---@class tb.ui.Split: tb.ui.Widget
----@field left tb.ui.Widget
----@field right tb.ui.Widget
+---@field left tb.ui.Widget  # the left (sidebar) pane
+---@field right tb.ui.Widget # the right pane; builder methods on the split add here
+local Split = {}
+
+---Changes the left pane's share of the width (API level 2).
+---@param r number 0.1-0.9 (or 10-90 percent)
+function Split:set_ratio(r) end
 
 ---@class tb.ui.Text: tb.ui.Widget
 
@@ -253,6 +338,10 @@ function Window:on_key(key, fn) end
 ---@field on_submit? fun(w: tb.ui.Field, text: string)
 ---@field on_change? fun(w: tb.ui.Field, text: string)
 ---@field on_key? fun(w: tb.ui.Field, key: integer, name: string, mods: integer)
+local Field = {}
+---Change the hint shown while the field is empty.
+---@param text? string
+function Field:set_placeholder(text) end
 
 ---@class tb.ui.Button: tb.ui.Widget
 ---@field on_press? fun(w: tb.ui.Button)
@@ -287,6 +376,36 @@ function List:set_items(t) end
 ---Current items (shadow copy).
 ---@return string[]
 function List:items() end
+
+---@class tb.ui.Terminal: tb.ui.Widget
+local Terminal = {}
+---Feed bytes to the emulator (as if the host sent them).
+---@param bytes string
+function Terminal:write(bytes) end
+---Connect a byte stream (an SSH channel's `ch:stream()`): output goes straight
+---to the screen and keys/resizes to the stream, without passing through Lua. Waits.
+---@param stream integer
+---@return boolean ok
+function Terminal:attach(stream) end
+function Terminal:detach() end
+---Send a key as if typed: "F1".."F12", "Esc", "Tab", "Enter", "Up", "PgUp", "Insert", ... or one character.
+---@param name string
+---@param mods? string|integer   # "ctrl", "alt", "shift", "ctrl+shift", or a TB_MOD mask
+function Terminal:key(name, mods) end
+---Paste text (bracketed when the host asked for it).
+---@param text string
+function Terminal:paste(text) end
+---Scroll the history (+ = back).
+---@param lines integer
+function Terminal:scroll(lines) end
+function Terminal:reset() end
+---@return integer cols, integer rows
+function Terminal:size() end
+---The visible screen as text. Waits.
+---@return string
+function Terminal:text() end
+---@param theme tb.ui.TerminalTheme
+function Terminal:set_theme(theme) end
 
 ---@class tb.ui.CodeEditor: tb.ui.Widget
 ---@field on_change? fun(w: tb.ui.CodeEditor, info: tb.ui.CodeInfo)
@@ -353,6 +472,23 @@ function Chart:set_range(lo, hi) end
 
 ---@class tb.ui.Keys: tb.ui.Widget
 ---@field on_key? fun(w: tb.ui.Keys, key: integer, text: string, mods: integer)
+
+---A picture (JPEG, PNG, BMP) centred in a box that fills the width and the remaining height.
+---@class tb.ui.Image: tb.ui.Widget
+---@field on_press? fun(img: tb.ui.Image, x: integer, y: integer)
+---@field on_resize? fun(img: tb.ui.Image, w: integer, h: integer)
+local Image = {}
+---Decode `path` and show it fitted inside the box (never enlarged). Waits (on the app's task; baseline JPEGs use
+---the hardware decoder on the device, the rest stb_image). Files up to 12 MB / 16 MP. Raises on a bad path.
+---@param path string
+---@return tb.ui.ImageInfo? info
+---@return string? err
+function Image:load(path) end
+---Remove the picture.
+function Image:unload() end
+---The box's size in px (0, 0 until laid out).
+---@return integer w, integer h
+function Image:size() end
 
 ---Drawing surface. Primitives return the canvas so they chain.
 ---@class tb.ui.Canvas: tb.ui.Widget
@@ -483,6 +619,16 @@ function Canvas:origin(x, y) end
 ---@param y number
 ---@return self
 function Canvas:sprite(s, x, y) end
+---Draw a picture (`ui.picture`) with its top-left at x, y: its top-left w x h px (default: all of it),
+---corners rounded by `radius`. API level 4.
+---@param pic tb.ui.Picture
+---@param x number
+---@param y number
+---@param radius? number
+---@param w? number
+---@param h? number
+---@return self
+function Canvas:image(pic, x, y, radius, w, h) end
 ---Call fn once per display frame (dt s, t ms), then on_draw; nil or fn returning false stops.
 ---@param fn? fun(c: tb.ui.Canvas, dt: number, t: integer): boolean?
 ---@return self
@@ -544,6 +690,10 @@ function ui.list(spec) end
 ---@param spec? tb.ui.CodeOpts
 ---@return tb.ui.Spec
 function ui.code(spec) end
+---Terminal spec (API level 3).
+---@param spec? tb.ui.TerminalOpts
+---@return tb.ui.Spec
+function ui.terminal(spec) end
 ---Progress bar spec.
 ---@param spec? tb.ui.ProgressOpts
 ---@return tb.ui.Spec
@@ -560,13 +710,30 @@ function ui.keys(spec) end
 ---@param spec? tb.ui.CanvasOpts
 ---@return tb.ui.Spec
 function ui.canvas(spec) end
+---Image spec.
+---@param spec? tb.ui.ImageOpts
+---@return tb.ui.Spec
+function ui.image(spec) end
+---Decode a JPEG, PNG or BMP (or one embedded at offset/length in a larger file) for `c:image`. Waits
+---(baseline JPEGs use the hardware decoder on the device). API level 4.
+---@param path string
+---@param opts? tb.ui.PictureOpts
+---@return tb.ui.Picture|nil pic, string? err
+function ui.picture(path, opts) end
 
 ---Show a toast (default 2000 ms).
 ---@param text any
 ---@param ms? integer
 function ui.toast(text, ms) end
 
----Modal dialog; 1-based button index, or nil on Esc. Waits.
+---Width in px of one line of text, for laying out canvas text (API level 2).
+---@param s string
+---@param font? "body"|"title"|"small"|"mono"
+---@return integer
+function ui.text_width(s, font) end
+
+---Modal dialog; 1-based button index, or nil on Esc. Waits. More than 3 buttons (8 max) or any
+---"Name\thint" label show as a vertical choice list with the hint right-aligned.
 ---@param t tb.ui.DialogOpts|string  # table form, or the title
 ---@param body? string
 ---@param buttons? string[]

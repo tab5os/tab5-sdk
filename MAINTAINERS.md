@@ -16,6 +16,32 @@ When a firmware release changes the app API:
 3. Run `python -m unittest discover -s tests` (with `PYTHONPATH=src`).
 4. Tag the release.
 
+## API levels
+
+| Level | SDK | What changed |
+|---|---|---|
+| 1 | 0.1.0 | First release |
+| 2 | 0.2.0 (Nov 29, 2026) | Window `on_resize` / `size()` / `compact()`; `split.left` / `.right` collapsing; `ui.image`; `ui.text{ellipsis}`; `field:set_placeholder`; dialogs with up to 8 buttons or `"Name\thint"` labels as a choice list; `tb.apps.open` / `open_with` / `choose` / `handlers` / `default` / `defaults` / `set_default` / `types` for every app (so `tb.apps` is no longer a built-in-only module in `manifest.py`); `on_command(id, arg)`; manifest `[[handlers]]`, `icon`, `color`; arrays of up to 24 entries. New stub `types/tb/apps.lua` (the open functions only) |
+
+The firmware doesn't read `api` yet and has no `tb.sys.api()`: an app with `api = 2` still launches on older firmware and fails when it calls something new.
+
+`tab5os/sdk/tb/*.d.lua` doesn't have the level 2 additions; its README now points here.
+
+## Doc vs code: found while adding API level 2 (Nov 29, 2026)
+
+The docs follow the code; these are places where the code is surprising or disagrees with its own comments.
+
+1. **`apps.open(file, "com.tab5os.files")` doesn't reveal a file.** `l_open` (`tb_open.c`) refuses an explicit `id` unless that app handles the extension, and Files declares only `ext = ["folder"]`, so it returns `nil, "com.tab5os.files doesn't open pcap"`. Files' `reveal()` would select the file if it got there. Bus Inspector, BLE Explorer and Net Tools fall back to opening the folder. Fix: let `l_open` pass any path to Files (or give Files a `"*"` handler).
+2. **`types()` comment in `tb_open.c`** says it returns a sorted `{{ext, ids}}` list; it returns an unsorted `{ext = {id, ...}}` map (the `apps.lua` comment is right).
+3. **`open_with` / `choose` with no handler at all** return `nil, "cancelled"` / `nil`, the same as Esc. `open` says "no app opens .x files".
+4. **`"<id> doesn't open <ext>"`** (open with an id) has no dot, unlike `set_default`'s "doesn't open .<ext> files".
+5. **`ui.image{ path = }`** loads once the box has a size and drops the result, so a bad picture fails silently. The picture isn't refitted when the box resizes.
+6. **`color`**: the parser only checks `#` + 6 characters; `"#zzzzzz"` becomes black (`strtoul`). `tab5 check` rejects non-hex.
+7. **`icon`**: "up to 3 characters of text" isn't enforced: up to 11 bytes are shown. `tab5 check` warns past 3.
+8. **Handler `ext`**: an extension that doesn't fit the 96-byte buffer is skipped and later shorter ones are still added (`continue`, not `break`). A 4th `[[handlers]]` table is ignored without a word. The missing-`ext` error reports the line of the end of the file.
+9. **Window `on_resize`** reports the size of the window's content root (`tb_lua_ui.c` `post_window_size`), whose comment says both "content area" and "outer px of the window". `win:compact()` is false before the first resize (it assumes 1280).
+10. **`tb_ui_widgets.c` mentions `ui.choose`** (the dialog's choice-list comment), which doesn't exist; the chooser is `tb.apps.choose`.
+
 ## Doc vs code: found while writing the types (Nov 29, 2026)
 
 `tab5os/docs/lua-apps.md` disagrees with the firmware in these places. The types follow the code. Fix the doc, or the code, upstream, then re-run `sync_docs.py`.
@@ -45,7 +71,7 @@ When a firmware release changes the app API:
    - `power.state()` can also return `"sleep"` and `"soft_off"`.
    - `wifi.ap{}` waits and returns the `ap_status` table.
 9. **`ui`:**
-   - `ui.dialog` keeps at most 3 buttons (it drops the rest without a word) and also takes a positional form.
+   - `ui.dialog` also takes a positional form. (It kept at most 3 buttons; since API level 2 it keeps 8 and shows more than 3 as a choice list, now documented.)
    - `ui.split` takes `sidebar`, and `ratio` defaults to 0.38.
    - Field/keys `on_key` gets `(w, key, name, mods)`.
    - Chart, keys, progress and toggle ignore some size props.

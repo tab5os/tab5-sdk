@@ -48,4 +48,8 @@ function sys.permission(perm) end
 ---Stops the app. Does not return.
 function sys.exit() end
 
+---The firmware's app API level (2 or later; level 1 firmware lacks this function).
+---@return integer
+function sys.api() end
+
 return sys

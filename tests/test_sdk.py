@@ -27,6 +27,11 @@ class ManifestTest(unittest.TestCase):
             write(d, {"manifest.toml": toml, "main.lua": "print(1)\n", **(files or {})})
             return manifest.check(d)[1]
 
+    @staticmethod
+    def warns(rep):
+        """Warnings other than the no-luac one (it depends on the machine)."""
+        return [w for w in rep.warnings if "luac" not in w]
+
     def test_minimal_ok(self):
         self.assertEqual(self.check(BASE).errors, [])
 
@@ -39,9 +44,9 @@ class ManifestTest(unittest.TestCase):
         long_title = "x" * 48
         rep = self.check(BASE + f'[[commands]]\nid = "a"\ntitle = "{long_title}"\n')
         self.assertTrue(any("`title` is 48 bytes" in e for e in rep.errors))
-        perms = ", ".join(f'"storage:k{i}"' for i in range(13))
+        perms = ", ".join(f'"storage:k{i}"' for i in range(17))
         rep = self.check(BASE.replace('version', f'permissions = [{perms}]\nversion'))
-        self.assertTrue(any("drops storage:k12" in e for e in rep.errors))
+        self.assertTrue(any("drops storage:k16" in e for e in rep.errors))
 
     def test_permissions(self):
         rep = self.check(BASE + 'permissions = ["net", "gpio:bus", "system", "bogus", "usb.raw:303a:1001"]\n')
@@ -56,6 +61,64 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(any("tb.settings" in e for e in rep.errors))
         self.assertTrue(any('"missing"' in e for e in rep.errors))
         self.assertFalse(any("lib.util" in e for e in rep.errors))
+
+    def test_handlers_ok(self):
+        rep = self.check(BASE + '[[handlers]]\next = ["MP3", ".flac", "*"]\ntitle = "Play"\n'
+                         '[[handlers]]\next = "folder"\ncommand = "show"\n',
+                         {"main.lua": "function on_command(id, path) end\n"})
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(self.warns(rep), [])
+
+    def test_handlers_errors(self):
+        rep = self.check(BASE + '[[handlers]]\ntitle = "No ext"\n')
+        self.assertTrue(any("handlers[1]: `ext` is missing" in e for e in rep.errors))
+        rep = self.check(BASE + '[[handlers]]\next = ["", "."]\n')
+        self.assertTrue(any("no extensions" in e for e in rep.errors))
+        rep = self.check(BASE + "".join('[[handlers]]\next = ["a"]\n' for _ in range(4)))
+        self.assertTrue(any("4 handlers; the device keeps the first 3" in e for e in rep.errors))
+        rep = self.check(BASE + '[[handlers]]\next = ["a"]\ntitle = "' + "t" * 24 + '"\ncommand = "' + "c" * 16 + '"\n')
+        self.assertTrue(any("handlers[1]: `title` is 24 bytes; the device keeps 23" in e for e in rep.errors))
+        self.assertTrue(any("handlers[1]: `command` is 16 bytes; the device keeps 15" in e for e in rep.errors))
+        rep = self.check(BASE + '[[handlers]]\next = 3\n')
+        self.assertTrue(any("`ext` must be a list of strings" in e for e in rep.errors))
+        rep = self.check(BASE + 'handlers = "mp3"\n')
+        self.assertTrue(any("use [[handlers]]" in e for e in rep.errors))
+
+    def test_handlers_ext_limits(self):
+        # 94 bytes with a comma after each: 23 four-letter extensions (5 bytes each) fit 115 > 94,
+        # so the device keeps 18 (90 bytes) and drops the rest.
+        exts = [f"e{i:03d}" for i in range(23)]
+        rep = self.check(BASE + "[[handlers]]\next = [" + ", ".join(f'"{e}"' for e in exts) + "]\n")
+        msg = [e for e in rep.errors if "over 94 bytes" in e]
+        self.assertEqual(len(msg), 1)
+        self.assertIn("drops " + ", ".join(exts[18:]), msg[0])
+        rep = self.check(BASE + "[[handlers]]\next = [" + ", ".join('"a"' for _ in range(25)) + "]\n")
+        self.assertTrue(any("25 extensions; the device keeps the first 24" in e for e in rep.errors))
+        rep = self.check(BASE + '[[handlers]]\next = ["' + "x" * 32 + '"]\n')
+        self.assertTrue(any("longer than 31 bytes" in e for e in rep.errors))
+        rep = self.check(BASE + '[[handlers]]\next = ["tar.gz", "mp3"]\nicon = "x"\n')
+        self.assertTrue(any("'tar.gz'" in w for w in rep.warnings))
+        self.assertTrue(any("handlers[1]: unknown key `icon`" in w for w in rep.warnings))
+        self.assertTrue(any("without an `on_command`" in w for w in rep.warnings))
+
+    def test_icon_color(self):
+        rep = self.check(BASE + 'icon = "audio"\ncolor = "#3b82F6"\n')
+        self.assertEqual((rep.errors, self.warns(rep)), ([], []))
+        rep = self.check(BASE + 'icon = "Hi"\n')
+        self.assertEqual((rep.errors, self.warns(rep)), ([], []))
+        rep = self.check(BASE + 'icon = "music"\n')
+        self.assertTrue(any("`icon` 'music' isn't an icon name" in w for w in rep.warnings))
+        rep = self.check(BASE + 'icon = "' + "x" * 12 + '"\n')
+        self.assertTrue(any("`icon` is 12 bytes; the device keeps 11" in e for e in rep.errors))
+        for bad in ('"3b82f6"', '"#3b82f"', '"#zzzzzz"', "0x3b82f6"):
+            with self.subTest(bad):
+                rep = self.check(BASE + f"color = {bad}\n")
+                self.assertTrue(any("`color`" in e and "#rrggbb" in e for e in rep.errors))
+
+    def test_apps_module_open_to_all(self):
+        rep = self.check(BASE, {"main.lua": 'local apps = require "tb.apps"\nrequire "tb.term"\n'})
+        self.assertFalse(any("tb.apps" in e for e in rep.errors))
+        self.assertTrue(any("tb.term" in e for e in rep.errors))
 
     def test_service(self):
         rep = self.check(BASE + '[service]\nentry = "svc.lua"\nstart = "later"\ntriggers = ["timer:5x"]\n')
