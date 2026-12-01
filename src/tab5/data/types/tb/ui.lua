@@ -153,6 +153,11 @@ local ui = {}
 ---@field on_draw? fun(c: tb.ui.Canvas, w: integer, h: integer)   # between begin() and commit()
 ---@field on_press? fun(c: tb.ui.Canvas, x: integer, y: integer)  # canvas coordinates
 ---@field on_resize? fun(c: tb.ui.Canvas, w: integer, h: integer) # then on_draw runs
+---@field keys? boolean   # API 4: focusable; keys go to on_key
+---@field on_key? fun(c: tb.ui.Canvas, key: integer, text: string, mods: integer) # mods: Aa 1, Sym 2, Ctrl 4, Alt 8
+---@field drag? boolean   # API 4: on_drag / on_release while a touch moves and when it ends
+---@field on_drag? fun(c: tb.ui.Canvas, x: integer, y: integer)
+---@field on_release? fun(c: tb.ui.Canvas, x: integer, y: integer)
 
 ---@class tb.ui.ImageOpts: tb.ui.CommonOpts
 ---@field path? string      # loaded once the box has a size (errors are dropped; call load() to see them)
